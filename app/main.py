@@ -1,15 +1,31 @@
-from fastapi import FastAPI, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Depends, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+
 from app.core.database import get_db
 from app.models.plant import Plant
 from app.schemas.sensor_reading import SensorReadingCreate
 from app.models.sensor_reading import SensorReading
+from app.models.irrigation_log import IrrigationLog
+
 
 app = FastAPI(
     title="Smart Plant Pot API - Group17",
     description="Backend API for the Smart Plant Pot project.",
     version="1.0.0"
+)
+
+
+# CORS Configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173"
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -44,6 +60,21 @@ def get_plants(db: Session = Depends(get_db)):
     return plants
 
 
+@app.get("/irrigation-logs")
+def get_irrigation_logs(
+    limit: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    logs = (
+        db.query(IrrigationLog)
+        .order_by(IrrigationLog.applied_at.desc())
+        .limit(limit)
+        .all()
+    )
+
+    return logs
+
+
 @app.post("/sensor-readings", status_code=201)
 def create_sensor_reading(
     reading: SensorReadingCreate,
@@ -53,7 +84,9 @@ def create_sensor_reading(
         plant_id=reading.plant_id,
         soil_moisture=reading.soil_moisture,
         temperature=reading.temperature,
-        light=reading.light
+        light=reading.light,
+        tank_status=reading.tank_status,
+        sensor_status=reading.sensor_status
     )
 
     db.add(db_reading)
