@@ -1,13 +1,20 @@
-from fastapi.middleware.cors import CORSMiddleware
+from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, Depends, Query
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
 from app.core.database import get_db
+
 from app.models.plant import Plant
-from app.schemas.sensor_reading import SensorReadingCreate
 from app.models.sensor_reading import SensorReading
 from app.models.irrigation_log import IrrigationLog
+
+from app.schemas.sensor_reading import SensorReadingCreate
+from app.schemas.irrigation_log import (
+    IrrigationLogCreate,
+    IrrigationLogResponse
+)
 
 
 app = FastAPI(
@@ -17,7 +24,7 @@ app = FastAPI(
 )
 
 
-# CORS Configuration
+#CORS Configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -60,13 +67,22 @@ def get_plants(db: Session = Depends(get_db)):
     return plants
 
 
+#GET Irrigation Logs
 @app.get("/irrigation-logs")
 def get_irrigation_logs(
     limit: int = Query(default=10, ge=1, le=100),
+    days: int | None = Query(default=None, ge=1, le=365),
     db: Session = Depends(get_db)
 ):
+    query = db.query(IrrigationLog)
+
+    # Filter irrigation logs by the last N days
+    if days is not None:
+        start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        query = query.filter(IrrigationLog.applied_at >= start_date)
+
     logs = (
-        db.query(IrrigationLog)
+        query
         .order_by(IrrigationLog.applied_at.desc())
         .limit(limit)
         .all()
@@ -75,6 +91,31 @@ def get_irrigation_logs(
     return logs
 
 
+#POST Irrigation Log
+@app.post(
+    "/irrigation-logs",
+    response_model=IrrigationLogResponse,
+    status_code=201
+)
+def create_irrigation_log(
+    log: IrrigationLogCreate,
+    db: Session = Depends(get_db)
+):
+    db_log = IrrigationLog(
+        plant_id=log.plant_id,
+        duration_seconds=log.duration_seconds,
+        amount_of_water=log.amount_of_water,
+        mode=log.mode
+    )
+
+    db.add(db_log)
+    db.commit()
+    db.refresh(db_log)
+
+    return db_log
+
+
+#POST Sensor Reading
 @app.post("/sensor-readings", status_code=201)
 def create_sensor_reading(
     reading: SensorReadingCreate,
@@ -96,6 +137,7 @@ def create_sensor_reading(
     return db_reading
 
 
+#GET Sensor Readings
 @app.get("/sensor-readings")
 def get_sensor_readings(db: Session = Depends(get_db)):
     readings = (
