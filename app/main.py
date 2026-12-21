@@ -3,12 +3,13 @@ from fastapi import FastAPI, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-
 from app.core.database import get_db
-
 from app.models.plant import Plant
 from app.models.sensor_reading import SensorReading
 from app.models.irrigation_log import IrrigationLog
+from app.models.alert import Alert
+from app.schemas.watering_log import WateringLogCreate, WateringLogResponse
+from app.schemas.alert import AlertCreate, AlertResponse
 
 from app.schemas.sensor_reading import SensorReadingCreate
 from app.schemas.irrigation_log import (
@@ -145,5 +146,57 @@ def get_sensor_readings(db: Session = Depends(get_db)):
         .order_by(SensorReading.recorded_at.desc())
         .all()
     )
-
     return readings
+
+
+@app.post("/watering-logs", response_model=WateringLogResponse, status_code=201)
+def create_watering_log(
+    log: WateringLogCreate,
+    db: Session = Depends(get_db)
+):
+    db_log = IrrigationLog(
+        plant_id=log.plant_id,
+        duration_seconds=log.duration_seconds,
+        amount_of_water=log.amount_of_water,
+        soil_moisture_before=log.soil_moisture_before,
+        soil_moisture_after=log.soil_moisture_after,
+        mode=log.mode
+    )
+
+    db.add(db_log)
+    db.commit()
+    db.refresh(db_log)
+
+    return db_log
+
+
+@app.post("/alerts", response_model=AlertResponse, status_code=201)
+def create_alert(
+    alert: AlertCreate,
+    db: Session = Depends(get_db)
+):
+    db_alert = Alert(
+        plant_id=alert.plant_id,
+        alert_type=alert.alert_type,
+        message=alert.message
+    )
+
+    db.add(db_alert)
+    db.commit()
+    db.refresh(db_alert)
+
+    return db_alert
+
+
+@app.get("/alerts", response_model=list[AlertResponse])
+def get_alerts(
+    limit: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    return (
+        db.query(Alert)
+        .order_by(Alert.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+
